@@ -1,0 +1,6 @@
+{
+  "strait":      { "service": "World_Imagery",       "z": 7, "lon_min": 108.0, "lon_max": 134.0, "lat_min": 14.0,  "lat_max": 34.0 },
+  "hsinchu":     { "service": "World_Imagery",       "z": 9, "lon_min": 118.2, "lon_max": 124.2, "lat_min": 22.4,  "lat_max": 26.8 },
+  "pacific":     { "service": "World_Imagery",       "z": 4, "lon_min":  75.0, "lon_max": 290.0, "lat_min": -24.0, "lat_max": 72.0 },
+  "relief_asia": { "service": "World_Shaded_Relief", "z": 6, "lon_min": 102.0, "lon_max": 136.0, "lat_min": 14.0,  "lat_max": 38.0 }
+}

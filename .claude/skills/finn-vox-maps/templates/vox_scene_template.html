@@ -1,0 +1,850 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Vox Studio v3 · Real WebGL 3D Satellite + Hillshade Atlas + Archival Insets</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1920px; height: 1080px; overflow: hidden;
+      background: #0d1217;
+      font-family: "Helvetica Neue", Helvetica, Arial, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .stage { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: #0c1015; }
+    #glCanvas, #paperCanvas {
+      position: absolute; inset: 0; width: 1920px; height: 1080px; display: block;
+    }
+    #paperCanvas { display: none; z-index: 5; }
+    #glCanvas { z-index: 4; }
+
+    /* Real Vox Shallow Depth-of-Field Tilt-Shift Blur (subtle far-horizon + near-edge rack focus) */
+    .dof-top, .dof-bot {
+      position: absolute; left: 0; right: 0; pointer-events: none; z-index: 12; opacity: 0;
+    }
+    .dof-top {
+      top: 0; height: 300px;
+      backdrop-filter: blur(6.5px); -webkit-backdrop-filter: blur(6.5px);
+      mask-image: linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,0.6) 44%, rgba(0,0,0,0) 100%);
+      -webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,0.6) 44%, rgba(0,0,0,0) 100%);
+    }
+    .dof-bot {
+      bottom: 0; height: 250px;
+      backdrop-filter: blur(5.5px); -webkit-backdrop-filter: blur(5.5px);
+      mask-image: linear-gradient(to top, rgba(0,0,0,1) 0%, rgba(0,0,0,0.55) 38%, rgba(0,0,0,0) 100%);
+      -webkit-mask-image: linear-gradient(to top, rgba(0,0,0,1) 0%, rgba(0,0,0,0.55) 38%, rgba(0,0,0,0) 100%);
+    }
+
+    /* Editorial color wash layer (for Cut 4 crimson, Cut 5 dark slate, Cut 7/8 crimson climax) */
+    .wash {
+      position: absolute; inset: 0; pointer-events: none; z-index: 14; opacity: 0;
+    }
+    .vignette {
+      position: absolute; inset: 0; pointer-events: none; z-index: 16;
+      background: radial-gradient(ellipse at 50% 50%, rgba(0,0,0,0) 56%, rgba(8,10,14,0.44) 100%);
+    }
+    .grain {
+      position: absolute; inset: 0; pointer-events: none; z-index: 17; opacity: 0.055;
+      background-image: radial-gradient(rgba(255,255,255,0.6) 0.75px, transparent 0);
+      background-size: 3px 3px; mix-blend-mode: overlay;
+    }
+
+    /* 0.0px WebGL-Locked Upright Standing Vox Pins */
+    #pinsLayer { position: absolute; inset: 0; pointer-events: none; z-index: 20; }
+    .vox-pin {
+      position: absolute;
+      display: flex; flex-direction: column; align-items: center;
+      filter: drop-shadow(0 10px 16px rgba(0,0,0,0.58));
+      will-change: transform, opacity;
+    }
+    .vox-pin-icon { margin-bottom: -4px; }
+    .vox-pin-pill {
+      background: #4d67ba; color: #ffffff;
+      font-weight: 700; font-size: 20px; letter-spacing: 0.015em;
+      padding: 5px 15px; border-radius: 3px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.45); white-space: nowrap;
+    }
+    .vox-pin-pill.red { background: #c53636; }
+    .vox-pin-pill.dark { background: #191d24; border: 1.5px solid rgba(255,255,255,0.28); }
+    .vox-pin-pill.amber { background: #f5d142; color: #14161a; font-weight: 800; }
+    .vox-pin-stem { width: 2px; height: 12px; background: #ffffff; box-shadow: 0 0 6px rgba(255,255,255,0.9); }
+    .vox-pin-dot {
+      width: 9px; height: 9px; border-radius: 50%;
+      background: #ffffff; border: 2px solid #fb923c;
+      box-shadow: 0 0 10px rgba(251,146,60,0.95);
+    }
+
+    /* REAL VOX SPLIT EDITORIAL SCREEN (exact Xi Jinping / Economic Belt frames 4-9 from Silk Road!) */
+    .vox-split {
+      position: absolute; inset: 0; z-index: 24;
+      display: flex; align-items: center; padding: 0 88px; gap: 68px;
+      opacity: 0; pointer-events: none;
+    }
+    .photo-frame {
+      flex: 0 0 920px; height: 590px;
+      border: 6px solid #f4f1ea;
+      box-shadow: 0 28px 72px rgba(0,0,0,0.58);
+      overflow: hidden; position: relative; background: #0e1116;
+    }
+    .photo-frame img {
+      width: 100%; height: 100%; object-fit: cover; display: block;
+      will-change: transform;
+    }
+    .photo-cap {
+      position: absolute; left: 18px; bottom: 18px;
+      background: rgba(16,18,22,0.86); color: #f4f1ea;
+      font-size: 15px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+      padding: 6px 14px; border-left: 4px solid #f5d142;
+    }
+    .split-copy {
+      flex: 1;
+      font-size: 64px; font-weight: 700; line-height: 1.13; letter-spacing: -0.025em;
+      color: #f9f6f0; text-shadow: 0 4px 18px rgba(0,0,0,0.32);
+    }
+    .kw { display: inline-block; margin-right: 12px; opacity: 0; transform: translateY(10px); }
+    .kbox {
+      display: inline-block; background: #f6f2e8; color: #b52b27;
+      padding: 1px 14px 4px; margin: 3px 10px 3px 0;
+      border-radius: 2px; box-shadow: 0 6px 18px rgba(0,0,0,0.28);
+      opacity: 0; transform: translateY(10px);
+    }
+    .kbox.dark { background: #f6f2e8; color: #161b24; }
+    .kbig {
+      display: inline-block; font-size: 132px; font-weight: 900; line-height: 0.94; letter-spacing: -0.04em;
+      background: #f6f2e8; color: #b52b27;
+      padding: 6px 22px; margin: 12px 0 14px; border-radius: 3px;
+      box-shadow: 0 14px 36px rgba(0,0,0,0.38);
+      opacity: 0; transform: scale(0.88);
+    }
+
+    /* Cut 6: Ancient Silk Road Italic Serif Title */
+    .corridor-title {
+      position: absolute; top: 64px; left: 50%; transform: translateX(-50%);
+      z-index: 25; font-family: Georgia, "Times New Roman", serif;
+      font-style: italic; font-weight: 700; font-size: 56px;
+      color: #f5f2eb; letter-spacing: 0.01em;
+      text-shadow: 0 6px 26px rgba(0,0,0,0.8);
+      opacity: 0;
+    }
+
+    /* Cut 8: Massive "$10 trillion" Vox Climax (exact "$4-8 trillion" composition!) */
+    .climax-wrap {
+      position: absolute; inset: 0; z-index: 26;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      pointer-events: none; opacity: 0;
+    }
+    .climax-src {
+      position: absolute; top: 34px; left: 48px; z-index: 26;
+      font-size: 15px; font-weight: 600; color: rgba(246,242,232,0.74);
+      text-shadow: 0 2px 8px rgba(0,0,0,0.75); opacity: 0;
+    }
+    .climax-top {
+      align-self: flex-end; margin-right: 268px; margin-bottom: -14px;
+      background: #f6f2e8; color: #b52b27;
+      font-size: 30px; font-weight: 800; padding: 5px 16px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.45); opacity: 0;
+    }
+    .climax-giant {
+      font-size: 218px; font-weight: 900; letter-spacing: -0.045em; line-height: 0.92;
+      color: #ffffff;
+      text-shadow: 0 18px 54px rgba(0,0,0,0.72), 0 4px 14px rgba(0,0,0,0.55);
+      opacity: 0; transform: scale(0.92);
+    }
+    .climax-row { display: flex; align-items: center; gap: 18px; margin-top: 20px; }
+    .climax-sub {
+      background: #f6f2e8; color: #161b24;
+      font-size: 30px; font-weight: 800; padding: 7px 18px;
+      box-shadow: 0 10px 26px rgba(0,0,0,0.45); opacity: 0;
+    }
+    .climax-red {
+      background: #c53636; color: #ffffff;
+      font-size: 34px; font-weight: 800; padding: 8px 22px;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.5); opacity: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <canvas id="glCanvas" width="1920" height="1080"></canvas>
+    <canvas id="paperCanvas" width="1920" height="1080"></canvas>
+    <div class="dof-top" id="dofTop"></div>
+    <div class="dof-bot" id="dofBot"></div>
+    <div class="wash" id="wash"></div>
+    <div class="vignette" id="vig"></div>
+    <div class="grain"></div>
+    <div id="pinsLayer"></div>
+
+    <!-- Cut 4: TSMC Fab 12B Real Photo + Crimson Word-by-Word Vox Split -->
+    <div class="vox-split" id="split4">
+      <div class="photo-frame">
+        <img id="imgFab" src="./assets/photo_fab.jpg" />
+        <div class="photo-cap">TSMC FAB 12B · HSINCHU, TAIWAN</div>
+      </div>
+      <div class="split-copy">
+        <span class="kw" id="s4w1">One</span><span class="kw" id="s4w2">company</span><br/>
+        <span class="kw" id="s4w3">manufactures</span><br/>
+        <div class="kbig" id="s4w92">92%</div><br/>
+        <span class="kw" id="s4w4">of</span><span class="kw" id="s4w5">the</span><span class="kw" id="s4w6">world's</span><br/>
+        <span class="kbox" id="s4w7">most advanced</span>
+        <span class="kbox" id="s4w8">microchips.</span>
+      </div>
+    </div>
+
+    <!-- Cut 5: Real Silicon Wafer Photo + Dark Slate Word-by-Word Vox Split -->
+    <div class="vox-split" id="split5">
+      <div class="photo-frame">
+        <img id="imgWafer" src="./assets/photo_wafer.jpg" />
+        <div class="photo-cap">300MM SILICON WAFER · SUB-5NM LITHOGRAPHY</div>
+      </div>
+      <div class="split-copy">
+        <span class="kw" id="s5w1">Every</span><span class="kbox dark" id="s5w2">Nvidia GPU,</span><br/>
+        <span class="kw" id="s5w3">every</span><span class="kbox dark" id="s5w4">iPhone,</span><br/>
+        <span class="kw" id="s5w5">every</span><span class="kbox" id="s5w6">frontier AI</span><br/>
+        <span class="kw" id="s5w7">traces</span><span class="kw" id="s5w8">right</span><span class="kw" id="s5w9">back</span><span class="kw" id="s5w10">here.</span>
+      </div>
+    </div>
+
+    <!-- Cut 7: Real Container Ship + Blockade Tension Cut -->
+    <div class="vox-split" id="split7">
+      <div class="photo-frame">
+        <img id="imgShip" src="./assets/photo_ship.jpg" />
+        <div class="photo-cap">PACIFIC SEMICONDUCTOR &amp; MARITIME CORRIDOR</div>
+      </div>
+      <div class="split-copy">
+        <span class="kw" id="s7w1">If</span><span class="kw" id="s7w2">this</span><span class="kbox" id="s7w3">strait</span><br/>
+        <span class="kw" id="s7w4">ever</span><span class="kbox" id="s7w5">closes,</span><br/>
+        <span class="kw" id="s7w6">Bloomberg</span><span class="kw" id="s7w7">estimates</span><br/>
+        <span class="kw" id="s7w8">it</span><span class="kw" id="s7w9">would</span><span class="kbox" id="s7w10">wipe</span><span class="kbox" id="s7w11">out</span>
+      </div>
+    </div>
+
+    <!-- Cut 6: Monochrome Pacific Corridor Title -->
+    <div class="corridor-title" id="corridorTitle">The Pacific Silicon Corridor</div>
+
+    <!-- Cut 8: Massive "$10 trillion" Vox Climax -->
+    <div class="climax-src" id="climaxSrc">Source: Bloomberg Economics · Taiwan Strait Disruption Model</div>
+    <div class="climax-wrap" id="climaxWrap">
+      <div class="climax-top" id="climaxTop">Bloomberg Economics</div>
+      <div class="climax-giant" id="climaxGiant">$10 trillion</div>
+      <div class="climax-row">
+        <div class="climax-sub" id="climaxSub">10% of global GDP wiped out</div>
+        <div class="climax-red" id="climaxRed">almost overnight.</div>
+      </div>
+    </div>
+  </div>
+
+  <script src="./assets/three.min.js"></script>
+  <script src="./assets/world_data.js"></script>
+  <script src="./assets/maryland.js"></script>
+  <script src="./assets/sat_meta_v3.js"></script>
+  <script>
+    const clamp = (v, a=0, b=1) => Math.max(a, Math.min(b, v));
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const invLerp = (a, b, v) => clamp((v - a) / (b - a));
+    const easeOut = (t) => 1 - Math.pow(1 - clamp(t), 3);
+    const easeInOut = (t) => { t = clamp(t); return t < 0.5 ? 4*t*t*t : 1 - Math.pow(-2*t+2, 3)/2; };
+
+    // ---------- Load All Satellite, Relief & Archival Photos ----------
+    const imgs = {};
+    const imgSpecs = [
+      ["strait",  window.SAT_META_V3.strait.file],
+      ["hsinchu", window.SAT_META_V3.hsinchu.file],
+      ["pacific", window.SAT_META_V3.pacific.file],
+      ["relief",  window.SAT_META_V3.relief_asia.file],
+      ["fab",     "./assets/photo_fab.jpg"],
+      ["wafer",   "./assets/photo_wafer.jpg"],
+      ["ship",    "./assets/photo_ship.jpg"],
+    ];
+    window.__ASSETS_READY = Promise.all(imgSpecs.map(([k, src]) => new Promise((res, rej) => {
+      const im = new Image();
+      im.onload = () => { imgs[k] = im; res(); };
+      im.onerror = rej;
+      im.src = src;
+    })));
+
+    // ---------- Real Three.js WebGL Engine (Anisotropic Sharpness + 0.0px Pin Locking!) ----------
+    const glCanvas = document.getElementById("glCanvas");
+    const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: true, preserveDrawingBuffer: true });
+    renderer.setSize(1920, 1080, false);
+    renderer.setPixelRatio(1);
+    const maxAniso = renderer.capabilities.getMaxAnisotropy();
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b1118);
+    const camera = new THREE.PerspectiveCamera(36, 1920 / 1080, 0.1, 200);
+
+    // Dynamic high-res 2D canvas mapped onto a true 3D WebGL earth plane! (Strict Power-of-Two 2048x2048 for WebGL mipmaps + 16x anisotropy!)
+    const TEX_W = 2048, TEX_H = 2048;
+    const mapTexCanvas = document.createElement("canvas");
+    mapTexCanvas.width = TEX_W; mapTexCanvas.height = TEX_H;
+    const mctx = mapTexCanvas.getContext("2d");
+
+    const mapTexture = new THREE.CanvasTexture(mapTexCanvas);
+    mapTexture.anisotropy = Math.min(16, maxAniso);
+    mapTexture.minFilter = THREE.LinearMipmapLinearFilter;
+    mapTexture.magFilter = THREE.LinearFilter;
+
+    // 3D Earth plane in XZ plane (matches native aspect dynamically per map!)
+    const PLANE_W = 32, PLANE_H = 24;
+    const earthPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(PLANE_W, PLANE_H),
+      new THREE.MeshBasicMaterial({ map: mapTexture })
+    );
+    earthPlane.rotation.x = -Math.PI / 2; // Lies flat on y = 0!
+    scene.add(earthPlane);
+
+    // Exact WebMercator helpers for stitched Esri maps
+    function lonLatToTileF(lon, lat, z) {
+      const n = Math.pow(2, z);
+      const x = (lon + 180) / 360 * n;
+      const latR = lat * Math.PI / 180;
+      const y = (1 - Math.log(Math.tan(latR) + 1 / Math.cos(latR)) / Math.PI) / 2 * n;
+      return [x, y];
+    }
+    function llToMetaPx(meta, lon, lat) {
+      let L = lon;
+      if (meta.x1 > meta.n && L < 0) L += 360;
+      const [tx, ty] = lonLatToTileF(L, lat, meta.z);
+      return [(tx - meta.x0) * 256, (ty - meta.y0) * 256];
+    }
+
+    // Paint satellite onto WebGL texture canvas; returns exact converters:
+    //   llToTex(lon, lat) -> [px, py] on TEX_W x TEX_H
+    //   llToWorld(lon, lat) -> THREE.Vector3 on the 3D earth plane (y=0) for 0.0px pin projection!
+    function paintSatPlane(key, filterCss="none") {
+      const meta = window.SAT_META_V3[key];
+      const im = imgs[key];
+      const planeH = PLANE_W * (meta.h / meta.w);
+      earthPlane.scale.set(1, planeH / PLANE_H, 1);
+      mctx.save();
+      mctx.filter = filterCss;
+      mctx.drawImage(im, 0, 0, TEX_W, TEX_H);
+      mctx.restore();
+      const llToTex = (lon, lat) => {
+        const [px, py] = llToMetaPx(meta, lon, lat);
+        return [px * (TEX_W / meta.w), py * (TEX_H / meta.h)];
+      };
+      const llToWorld = (lon, lat) => {
+        const [u, v] = llToTex(lon, lat);
+        const wx = ((u / TEX_W) - 0.5) * PLANE_W;
+        const wz = ((v / TEX_H) - 0.5) * planeH;
+        return new THREE.Vector3(wx, 0, wz);
+      };
+      return { llToTex, llToWorld };
+    }
+
+    // EXACT WebGL camera projection -> viewport pixels (0.0px drift at ANY pitch/yaw/zoom!)
+    function worldToScreen(vec3) {
+      const v = vec3.clone().project(camera);
+      return [(v.x * 0.5 + 0.5) * 1920, (-v.y * 0.5 + 0.5) * 1080];
+    }
+
+    // Crisp Vox architectural glowing cartographic line (fine core + restrained luminous glow!)
+    function drawCrispRoute(ctx, pts, progress, glowColor, coreColor, coreW=2.8, glowW=10, dashed=false) {
+      if (pts.length < 2 || progress <= 0.01) return;
+      const maxIdx = (pts.length - 1) * clamp(progress);
+      const full = Math.floor(maxIdx), frac = maxIdx - full;
+      const trace = () => {
+        ctx.beginPath();
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i <= full; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+        if (full < pts.length - 1 && frac > 0) {
+          ctx.lineTo(lerp(pts[full][0], pts[full+1][0], frac), lerp(pts[full][1], pts[full+1][1], frac));
+        }
+      };
+      ctx.save();
+      ctx.lineCap = "round"; ctx.lineJoin = "round";
+      if (dashed) ctx.setLineDash([12, 9]);
+      ctx.shadowColor = glowColor; ctx.shadowBlur = glowW * 1.8;
+      ctx.strokeStyle = glowColor; ctx.lineWidth = coreW * 2.1; ctx.globalAlpha = 0.6;
+      trace(); ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = coreColor; ctx.lineWidth = coreW; ctx.globalAlpha = 1.0;
+      trace(); ctx.stroke();
+      ctx.restore();
+    }
+
+    // Detailed Vox-style illustrated miniature cutout icons (white paper sticker outline!)
+    const FAB_ICON = `<svg width="68" height="54" viewBox="0 0 68 54" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M8 20L20 12H48L60 20V48H8V20Z" fill="#f7f4ec" stroke="#ffffff" stroke-width="5" stroke-linejoin="round"/>
+      <path d="M8 20L20 12H48L60 20V48H8V20Z" fill="#e6e0d3" stroke="#18202c" stroke-width="2"/>
+      <rect x="14" y="24" width="12" height="10" fill="#4d67ba"/><rect x="28" y="24" width="12" height="10" fill="#4d67ba"/><rect x="42" y="24" width="12" height="10" fill="#f5d142"/>
+      <rect x="14" y="38" width="40" height="6" fill="#94a3b8"/>
+      <rect x="22" y="4" width="8" height="12" fill="#f7f4ec" stroke="#18202c" stroke-width="2"/>
+      <rect x="36" y="6" width="8" height="10" fill="#f7f4ec" stroke="#18202c" stroke-width="2"/>
+      <rect x="20" y="9" width="28" height="3" fill="#c53636"/>
+    </svg>`;
+    const CHIP_ICON = `<svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <rect x="10" y="10" width="28" height="28" rx="4" fill="#18202c" stroke="#ffffff" stroke-width="4.5"/>
+      <rect x="11" y="11" width="26" height="26" rx="3" fill="#18202c" stroke="#f5d142" stroke-width="2.5"/>
+      <rect x="17" y="17" width="14" height="14" rx="2" fill="#f5d142"/>
+      <path d="M17 4V10M24 4V10M31 4V10M17 38V44M24 38V44M31 38V44M4 17H10M4 24H10M4 31H10M38 17H44M38 24H44M38 31H44" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/>
+    </svg>`;
+    const CITY_ICON = `<svg width="46" height="42" viewBox="0 0 46 42" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M7 16H17V6H31V18H40V39H7V16Z" fill="#ffffff" stroke="#ffffff" stroke-width="4.5" stroke-linejoin="round"/>
+      <rect x="7" y="16" width="11" height="23" fill="#e5dfd2" stroke="#18202c" stroke-width="1.8"/>
+      <rect x="18" y="6" width="13" height="33" fill="#f8f6f0" stroke="#18202c" stroke-width="1.8"/>
+      <rect x="31" y="18" width="9" height="21" fill="#d8d1c2" stroke="#18202c" stroke-width="1.8"/>
+      <rect x="21" y="11" width="3" height="4" fill="#4d67ba"/><rect x="25" y="11" width="3" height="4" fill="#4d67ba"/>
+      <rect x="21" y="18" width="3" height="4" fill="#4d67ba"/><rect x="25" y="18" width="3" height="4" fill="#4d67ba"/>
+    </svg>`;
+
+    const pinsLayer = document.getElementById("pinsLayer");
+    function setPins(list) {
+      pinsLayer.innerHTML = list.map(p => {
+        if (p.alpha <= 0.01) return "";
+        const sc = (p.scale || 1) * (0.88 + 0.12 * easeOut(p.alpha));
+        // Anchor exact bottom-center of .vox-pin-dot (4.5px up from bottom) straight on (p.x, p.y)!
+        return `<div class="vox-pin" style="left:${p.x.toFixed(1)}px;top:${(p.y + 4.5).toFixed(1)}px;opacity:${p.alpha.toFixed(3)};transform:translate(-50%,-100%) scale(${sc.toFixed(3)})">
+          ${p.svg ? `<div class="vox-pin-icon">${p.svg}</div>` : ""}
+          <div class="vox-pin-pill ${p.cls || ""}">${p.label}</div>
+          <div class="vox-pin-stem"></div>
+          <div class="vox-pin-dot"></div>
+        </div>`;
+      }).join("");
+    }
+
+    // ---------- Cut 2: Real Printed-Atlas Ivory Paper Map + Esri Shaded Relief Mountain Hillshading ----------
+    const paperCanvas = document.getElementById("paperCanvas");
+    const pctx = paperCanvas.getContext("2d");
+    const paperFeats = window.WORLD_GEO.map(f => ({
+      name: f.n,
+      polys: (f.t === "Polygon" ? [f.c] : f.c).map(poly => poly.map(ring => ring.map(([lon, lat]) => [lon, lat])))
+    }));
+    const mdPolys = (window.MARYLAND_GEO.type === "Polygon" ? [window.MARYLAND_GEO.coordinates] : window.MARYLAND_GEO.coordinates);
+
+    function drawPaperLabel(ctx, x, y, text, angleDeg, alpha, scale=1) {
+      if (alpha <= 0.01) return;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(x, y); ctx.rotate(angleDeg * Math.PI / 180); ctx.scale(scale, scale);
+      ctx.font = "900 42px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+      const tw = ctx.measureText(text).width;
+      const padX = 18, bh = 54;
+      ctx.shadowColor = "rgba(0,0,0,0.22)"; ctx.shadowBlur = 12; ctx.shadowOffsetY = 5;
+      ctx.fillStyle = "#17181c";
+      ctx.fillRect(-tw/2 - padX, -bh/2, tw + padX*2, bh);
+      ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+      ctx.fillStyle = "#f7f4ec"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(text, 0, 2);
+      ctx.restore();
+    }
+
+    const straitMedianLL = [
+      [118.4, 21.6], [118.85, 22.3], [119.25, 23.0], [119.65, 23.8],
+      [120.05, 24.6], [120.55, 25.4], [121.1, 26.2], [121.6, 26.9]
+    ];
+
+    // DOM refs
+    const dofTop = document.getElementById("dofTop");
+    const dofBot = document.getElementById("dofBot");
+    const wash   = document.getElementById("wash");
+    const vig    = document.getElementById("vig");
+    const split4 = document.getElementById("split4");
+    const split5 = document.getElementById("split5");
+    const split7 = document.getElementById("split7");
+    const imgFab   = document.getElementById("imgFab");
+    const imgWafer = document.getElementById("imgWafer");
+    const imgShip  = document.getElementById("imgShip");
+    const corridorTitle = document.getElementById("corridorTitle");
+    const climaxWrap  = document.getElementById("climaxWrap");
+    const climaxSrc   = document.getElementById("climaxSrc");
+    const climaxTop   = document.getElementById("climaxTop");
+    const climaxGiant = document.getElementById("climaxGiant");
+    const climaxSub   = document.getElementById("climaxSub");
+    const climaxRed   = document.getElementById("climaxRed");
+
+    function animateWords(list, t) {
+      list.forEach(([id, wt, isBig]) => {
+        const el = document.getElementById(id);
+        const a = easeOut(invLerp(wt, wt + 0.22, t));
+        el.style.opacity = a;
+        el.style.transform = isBig ? `scale(${lerp(0.86, 1.0, a)})` : `translateY(${lerp(10, 0, a)}px)`;
+      });
+    }
+
+    // ---------- Master Deterministic 8-Cut Real-Vox Render Loop (0.0s -> 34.0s) ----------
+    window.renderAtTime = function(t) {
+      paperCanvas.style.display = "none";
+      glCanvas.style.display = "block";
+      dofTop.style.opacity = 0; dofBot.style.opacity = 0;
+      wash.style.opacity = 0; vig.style.opacity = 1;
+      split4.style.opacity = 0; split5.style.opacity = 0; split7.style.opacity = 0;
+      corridorTitle.style.opacity = 0;
+      climaxWrap.style.opacity = 0; climaxSrc.style.opacity = 0;
+      setPins([]);
+
+      // =========================================================================
+      // CUT 1 (0.00s - 5.85s): REAL VOX BORDERS 3D SATELLITE TILT-SHIFT
+      // =========================================================================
+      if (t < 5.85) {
+        const p = invLerp(0, 5.85, t);
+        const { llToTex, llToWorld } = paintSatPlane("strait");
+
+        // Glowing warm-amber/cream Vox median border right down Taiwan Strait!
+        const lineP = easeOut(invLerp(2.45, 4.55, t));
+        const pts = straitMedianLL.map(([lo, la]) => llToTex(lo, la));
+        drawCrispRoute(mctx, pts, lineP, "#f97316", "#fffbeb", 4.0, 14, false);
+        mapTexture.needsUpdate = true;
+
+        // Smooth 3D WebGL satellite camera sweep (steep ~48° Vox tilt, zero horizon edge!)
+        const target = llToWorld(lerp(120.1, 120.25, p), lerp(24.0, 24.25, p));
+        const dist = lerp(7.8, 5.2, easeInOut(p));
+        const elev = lerp(4.8, 3.0, easeInOut(p));
+        camera.position.set(target.x + lerp(-1.1, 0.5, easeInOut(p)), elev, target.z + dist);
+        camera.lookAt(target.x, 0, target.z);
+        renderer.render(scene, camera);
+
+        dofTop.style.opacity = 1; dofBot.style.opacity = 1;
+
+        const [cx, cy] = worldToScreen(llToWorld(118.4, 24.6));
+        const [tx, ty] = worldToScreen(llToWorld(121.05, 24.15));
+        const [mx, my] = worldToScreen(llToWorld(119.75, 23.95));
+        setPins([
+          { x: cx, y: cy, label: "China", cls: "dark", alpha: easeOut(invLerp(1.1, 1.7, t)) },
+          { x: tx, y: ty, label: "Taiwan", svg: CHIP_ICON, alpha: easeOut(invLerp(1.5, 2.1, t)) },
+          { x: mx, y: my, label: "100 miles wide", cls: "amber", alpha: easeOut(invLerp(3.5, 4.1, t)) }
+        ]);
+      }
+
+      // =========================================================================
+      // CUT 2 (5.85s - 11.30s): REAL VOX PRINTED-ATLAS PAPER MAP + HILLSHADE!!
+      // "On one side: China. On the other: Taiwan — an island smaller than Maryland."
+      // =========================================================================
+      else if (t < 11.30) {
+        glCanvas.style.display = "none";
+        paperCanvas.style.display = "block";
+        vig.style.opacity = 0.22;
+
+        pctx.fillStyle = "#d9e3eb";
+        pctx.fillRect(0, 0, 1920, 1080);
+
+        const camLon = lerp(118.2, 121.8, easeInOut(invLerp(5.85, 9.7, t)));
+        const camLat = lerp(27.2, 23.95, easeInOut(invLerp(5.85, 9.7, t)));
+        const metaR = window.SAT_META_V3.relief_asia;
+        const zoom = lerp(1.02, 2.55, easeInOut(invLerp(5.85, 9.7, t)));
+
+        // Exact WebMercator projection locked 1-to-1 with Esri World_Shaded_Relief hillshade!
+        const [rcx, rcy] = llToMetaPx(metaR, camLon, camLat);
+        const toPaper = (lon, lat) => {
+          const [px, py] = llToMetaPx(metaR, lon, lat);
+          return [960 + (px - rcx) * zoom, 540 + (py - rcy) * zoom];
+        };
+
+        const chinaIn  = easeOut(invLerp(6.88, 7.30, t)); // exact "China."
+        const taiwanIn = easeOut(invLerp(8.48, 8.95, t)); // exact "Taiwan"
+        const mdIn     = easeOut(invLerp(9.65, 10.25, t)); // exact "smaller than Maryland."
+
+        // 1. Draw ivory paper landmasses + muted Vox terracotta/olive fills
+        for (const feat of paperFeats) {
+          pctx.beginPath();
+          for (const poly of feat.polys) {
+            for (const ring of poly) {
+              if (ring.length < 3) continue;
+              const [x0, y0] = toPaper(ring[0][0], ring[0][1]);
+              pctx.moveTo(x0, y0);
+              for (let i = 1; i < ring.length; i++) {
+                const [xi, yi] = toPaper(ring[i][0], ring[i][1]);
+                pctx.lineTo(xi, yi);
+              }
+              pctx.closePath();
+            }
+          }
+          pctx.fillStyle = "#f2efe7";
+          pctx.fill();
+          if (feat.name === "China" && chinaIn > 0.01) {
+            pctx.save(); pctx.globalAlpha = chinaIn; pctx.fillStyle = "#c96c4c"; pctx.fill(); pctx.restore();
+          } else if (feat.name === "Taiwan" && taiwanIn > 0.01) {
+            pctx.save(); pctx.globalAlpha = taiwanIn; pctx.fillStyle = "#91ad61"; pctx.fill(); pctx.restore();
+          }
+        }
+
+        // 2. Multiply REAL Esri Shaded Relief mountain hillshading on top (exact Vox printed-atlas texture!!)
+        pctx.save();
+        pctx.globalCompositeOperation = "multiply";
+        pctx.globalAlpha = 0.34;
+        pctx.translate(960, 540);
+        pctx.scale(zoom, zoom);
+        pctx.translate(-rcx, -rcy);
+        pctx.drawImage(imgs.relief, 0, 0);
+        pctx.restore();
+
+        // 3. Crisp dark hand-inked country borders on top of hillshade
+        for (const feat of paperFeats) {
+          if (feat.name !== "China" && feat.name !== "Taiwan" && feat.name !== "Japan" && feat.name !== "Philippines") continue;
+          pctx.beginPath();
+          for (const poly of feat.polys) {
+            for (const ring of poly) {
+              if (ring.length < 3) continue;
+              const [x0, y0] = toPaper(ring[0][0], ring[0][1]);
+              pctx.moveTo(x0, y0);
+              for (let i = 1; i < ring.length; i++) {
+                const [xi, yi] = toPaper(ring[i][0], ring[i][1]);
+                pctx.lineTo(xi, yi);
+              }
+              pctx.closePath();
+            }
+          }
+          pctx.strokeStyle = (feat.name === "China" || feat.name === "Taiwan") ? "#242424" : "#9aa3ac";
+          pctx.lineWidth = (feat.name === "China" || feat.name === "Taiwan") ? 2.2 : 1.0;
+          pctx.stroke();
+        }
+
+        // 4. True-scale Maryland silhouette cleanly beside Taiwan (zero overlap!)
+        if (mdIn > 0.01) {
+          const mdTargetLon = lerp(127.4, 124.75, mdIn);
+          const mdTargetLat = 23.75;
+          const lonAreaFix = Math.cos(39.0 * Math.PI / 180) / Math.cos(23.7 * Math.PI / 180);
+          pctx.save();
+          pctx.globalAlpha = mdIn;
+          pctx.shadowColor = "rgba(0,0,0,0.22)"; pctx.shadowBlur = 16; pctx.shadowOffsetY = 8;
+          pctx.beginPath();
+          for (const poly of mdPolys) {
+            for (const ring of poly) {
+              ring.forEach(([lo, la], idx) => {
+                const [x, y] = toPaper(mdTargetLon + (lo - (-76.8)) * lonAreaFix, mdTargetLat + (la - 39.0));
+                if (idx === 0) pctx.moveTo(x, y); else pctx.lineTo(x, y);
+              });
+              pctx.closePath();
+            }
+          }
+          pctx.fillStyle = "rgba(77, 103, 186, 0.86)";
+          pctx.fill();
+          pctx.shadowBlur = 0; pctx.shadowOffsetY = 0;
+          pctx.strokeStyle = "#18202c"; pctx.lineWidth = 2.4;
+          pctx.setLineDash([8, 6]); pctx.stroke(); pctx.setLineDash([]);
+          pctx.restore();
+
+          const [mlx, mly] = toPaper(mdTargetLon + 0.3, mdTargetLat + 1.15);
+          drawPaperLabel(pctx, mlx, mly, "MARYLAND", -3, mdIn, 0.82);
+        }
+
+        const [clx, cly] = toPaper(116.1, 25.3);
+        drawPaperLabel(pctx, clx, cly, "CHINA", 4, chinaIn, 1.06);
+        const [tlx, tly] = toPaper(120.95, 23.65);
+        drawPaperLabel(pctx, tlx, tly, "TAIWAN", -6, taiwanIn, 0.90);
+      }
+
+      // =========================================================================
+      // CUT 3 (11.30s - 13.65s): REAL VOX SATELLITE RACK-FOCUS ON HSINCHU
+      // "Inside this single city, Hsinchu..."
+      // =========================================================================
+      else if (t < 13.65) {
+        const p = invLerp(11.30, 13.65, t);
+        const { llToTex, llToWorld } = paintSatPlane("hsinchu");
+
+        const [hx, hy] = llToTex(120.99, 24.78);
+        const ringA = easeOut(invLerp(12.4, 13.0, t));
+        if (ringA > 0.01) {
+          mctx.save();
+          mctx.strokeStyle = "#fb923c"; mctx.shadowColor = "#f97316"; mctx.shadowBlur = 22;
+          mctx.lineWidth = 5; mctx.globalAlpha = ringA;
+          mctx.beginPath(); mctx.arc(hx, hy, 42, 0, Math.PI*2); mctx.stroke();
+          const pulse = ((t - 12.4) * 1.1) % 1;
+          mctx.globalAlpha = (1 - pulse) * 0.7 * ringA;
+          mctx.beginPath(); mctx.arc(hx, hy, 42 + pulse * 72, 0, Math.PI*2); mctx.stroke();
+          mctx.restore();
+        }
+        mapTexture.needsUpdate = true;
+
+        const target = llToWorld(121.02, 24.78);
+        const dist = lerp(7.4, 4.4, easeInOut(p));
+        const elev = lerp(4.6, 2.5, easeInOut(p));
+        camera.position.set(target.x + lerp(1.0, -0.35, easeInOut(p)), elev, target.z + dist);
+        camera.lookAt(target.x, 0, target.z);
+        renderer.render(scene, camera);
+
+        dofTop.style.opacity = 1; dofBot.style.opacity = 1;
+        const [px, py] = worldToScreen(llToWorld(120.99, 24.78));
+        setPins([
+          { x: px, y: py, label: "Hsinchu · TSMC", svg: FAB_ICON, alpha: easeOut(invLerp(12.75, 13.15, t)), scale: 1.08 }
+        ]);
+      }
+
+      // =========================================================================
+      // CUT 4 (13.65s - 18.05s): VOX FRAMED TSMC FAB PHOTO + CRIMSON WORD SPLIT!
+      // "...one company manufactures 92% of the world's most advanced microchips."
+      // =========================================================================
+      else if (t < 18.05) {
+        const p = invLerp(13.65, 18.05, t);
+        const { llToWorld } = paintSatPlane("hsinchu", "grayscale(1) contrast(1.25) brightness(0.7)");
+        mapTexture.needsUpdate = true;
+        const target = llToWorld(121.0, 24.7);
+        camera.position.set(target.x, 7.5, target.z + 5.5);
+        camera.lookAt(target.x, 0, target.z);
+        renderer.render(scene, camera);
+
+        wash.style.background = "linear-gradient(120deg, rgba(145,42,36,0.78), rgba(105,28,25,0.88))";
+        wash.style.opacity = 1;
+        split4.style.opacity = 1;
+        imgFab.style.transform = `scale(${lerp(1.02, 1.10, p)})`;
+
+        animateWords([
+          ["s4w1", 13.70, false], ["s4w2", 13.92, false], ["s4w3", 14.28, false],
+          ["s4w92", 14.95, true],
+          ["s4w4", 15.70, false], ["s4w5", 15.88, false], ["s4w6", 16.05, false],
+          ["s4w7", 16.35, false], ["s4w8", 16.95, false]
+        ], t);
+      }
+
+      // =========================================================================
+      // CUT 5 (18.05s - 23.40s): VOX FRAMED SILICON WAFER + DARK SLATE WORD SPLIT
+      // "Every Nvidia GPU, every iPhone, every frontier AI model traces right back here,"
+      // =========================================================================
+      else if (t < 23.40) {
+        const p = invLerp(18.05, 23.40, t);
+        const { llToWorld } = paintSatPlane("pacific", "grayscale(1) contrast(1.25) brightness(0.45)");
+        mapTexture.needsUpdate = true;
+        const target = llToWorld(165, 28);
+        camera.position.set(target.x + lerp(-0.8, 0.8, p), 14.0, target.z + 5.0);
+        camera.lookAt(target.x, 0, target.z);
+        renderer.render(scene, camera);
+
+        wash.style.background = "linear-gradient(135deg, rgba(16,22,30,0.68), rgba(11,15,21,0.82))";
+        wash.style.opacity = 1;
+        split5.style.opacity = 1;
+        imgWafer.style.transform = `scale(${lerp(1.04, 1.13, p)})`;
+
+        animateWords([
+          ["s5w1", 18.18, false], ["s5w2", 18.50, false],
+          ["s5w3", 19.68, false], ["s5w4", 19.95, false],
+          ["s5w5", 20.74, false], ["s5w6", 21.02, false],
+          ["s5w7", 21.85, false], ["s5w8", 22.20, false], ["s5w9", 22.50, false], ["s5w10", 22.80, false]
+        ], t);
+      }
+
+      // =========================================================================
+      // CUT 6 (23.40s - 26.90s): REAL VOX SILK ROAD MONOCHROME PACIFIC + 0PX PINS
+      // "...crossing the Pacific to Silicon Valley, Tokyo, and Seoul."
+      // =========================================================================
+      else if (t < 26.90) {
+        const p = invLerp(23.40, 26.90, t);
+        const { llToTex, llToWorld } = paintSatPlane("pacific", "grayscale(0.92) contrast(1.28) brightness(0.74)");
+
+        const [twx, twy] = llToTex(121.0, 24.2);
+        const dests = [
+          { name: "Silicon Valley", lon: -122.0, lat: 37.35, curveY: -105, start: 23.50, arrive: 24.45, cls: "red", svg: CHIP_ICON },
+          { name: "Tokyo", lon: 139.7, lat: 35.7, curveY: -36, start: 24.75, arrive: 25.45, cls: "", svg: CITY_ICON },
+          { name: "Seoul", lon: 127.0, lat: 37.5, curveY: -32, start: 25.35, arrive: 26.05, cls: "", svg: CITY_ICON }
+        ];
+
+        // Razor-sharp fine white Silk-Road curves drawn right on the WebGL earth texture!
+        dests.forEach(d => {
+          const [dx, dy] = llToTex(d.lon, d.lat);
+          const ctrlX = (twx + dx) / 2, ctrlY = (twy + dy) / 2 + d.curveY;
+          const rp = easeOut(invLerp(d.start, d.arrive, t));
+          if (rp > 0.01) {
+            const pts = [];
+            for (let i = 0; i <= 48; i++) {
+              const u = i / 48;
+              pts.push([
+                (1-u)*(1-u)*twx + 2*(1-u)*u*ctrlX + u*u*dx,
+                (1-u)*(1-u)*twy + 2*(1-u)*u*ctrlY + u*u*dy
+              ]);
+            }
+            drawCrispRoute(mctx, pts, rp, "rgba(255,255,255,0.85)", "#ffffff", 2.6, 8, false);
+          }
+        });
+        mapTexture.needsUpdate = true;
+
+        // Clean WebGL overhead-angled camera framing Taiwan + Tokyo + Seoul + Silicon Valley with ZERO sky seam!
+        const target = llToWorld(lerp(180, 182, p), lerp(31, 32, p));
+        camera.position.set(target.x, lerp(19.2, 18.0, easeInOut(p)), target.z + lerp(4.2, 5.4, easeInOut(p)));
+        camera.lookAt(target.x, 0, target.z);
+        renderer.render(scene, camera);
+
+        corridorTitle.style.opacity = easeOut(invLerp(23.45, 23.95, t));
+
+        // 0.0px WebGL-projected pins locked DEAD-CENTER onto exact city coordinates!
+        const pins = [];
+        const [otx, oty] = worldToScreen(llToWorld(121.0, 24.2));
+        pins.push({ x: otx, y: oty, label: "Taiwan", cls: "dark", alpha: 1 });
+        dests.forEach(d => {
+          const a = easeOut(invLerp(d.arrive - 0.12, d.arrive + 0.28, t));
+          if (a > 0.01) {
+            const [px, py] = worldToScreen(llToWorld(d.lon, d.lat));
+            pins.push({ x: px, y: py, label: d.name, cls: d.cls, svg: d.svg, alpha: a });
+          }
+        });
+        setPins(pins);
+      }
+
+      // =========================================================================
+      // CUT 7 (26.90s - 30.22s): REAL VOX CARGO SHIP + BLOCKADE TENSION CUT
+      // "If this strait ever closes, Bloomberg estimates it would wipe out..."
+      // EXACT MILLISECOND SYNC: "wipe out" lands cleanly at 29.80s-30.18s!
+      // =========================================================================
+      else if (t < 30.22) {
+        const p = invLerp(26.90, 30.22, t);
+        const { llToTex, llToWorld } = paintSatPlane("strait", "grayscale(0.7) contrast(1.2) brightness(0.6)");
+        const [tx, ty] = llToTex(120.95, 23.75);
+        mctx.save();
+        mctx.strokeStyle = "#f43f5e"; mctx.shadowColor = "#e11d48"; mctx.shadowBlur = 24;
+        mctx.lineWidth = 6; mctx.setLineDash([18, 12]);
+        mctx.beginPath(); mctx.arc(tx, ty, lerp(260, 175, easeOut(p)), 0, Math.PI * 2 * easeOut(invLerp(26.9, 28.0, t)));
+        mctx.stroke(); mctx.restore();
+        mapTexture.needsUpdate = true;
+
+        const target = llToWorld(120.8, 23.9);
+        camera.position.set(target.x, 6.2, target.z + 5.8);
+        camera.lookAt(target.x, 0, target.z);
+        renderer.render(scene, camera);
+
+        wash.style.background = "linear-gradient(125deg, rgba(145,28,36,0.72), rgba(88,16,22,0.84))";
+        wash.style.opacity = 1;
+        split7.style.opacity = 1;
+        imgShip.style.transform = `scale(${lerp(1.03, 1.11, p)})`;
+
+        animateWords([
+          ["s7w1", 27.00, false], ["s7w2", 27.18, false], ["s7w3", 27.38, false],
+          ["s7w4", 27.68, false], ["s7w5", 27.95, false],
+          ["s7w6", 28.64, false], ["s7w7", 28.98, false],
+          ["s7w8", 29.45, false], ["s7w9", 29.62, false], ["s7w10", 29.80, false], ["s7w11", 30.00, false]
+        ], t);
+      }
+
+      // =========================================================================
+      // CUT 8 (30.22s - 34.00s): MASSIVE VOX "$10 TRILLION" CLIMAX
+      // EXACT MILLISECOND SYNC:
+      //   30.22s = "ten trillion dollars"  -> "$10 trillion" slams in!
+      //   31.15s = "from the global economy" -> "10% of global GDP wiped out"
+      //   32.45s = "almost overnight."     -> "almost overnight." red box!
+      // =========================================================================
+      else {
+        const p = invLerp(30.22, 34.00, t);
+        const { llToTex, llToWorld } = paintSatPlane("strait", "saturate(0.75) contrast(1.2) brightness(0.68)");
+
+        const [tx, ty] = llToTex(120.95, 23.75);
+        mctx.save();
+        mctx.strokeStyle = "#f43f5e"; mctx.shadowColor = "#e11d48"; mctx.shadowBlur = 28;
+        mctx.lineWidth = 6.5; mctx.setLineDash([20, 12]);
+        mctx.beginPath(); mctx.arc(tx, ty, 190 + Math.sin(p * 4) * 8, 0, Math.PI * 2);
+        mctx.stroke(); mctx.restore();
+        mapTexture.needsUpdate = true;
+
+        const target = llToWorld(120.9, 23.85);
+        camera.position.set(target.x + lerp(-0.5, 0.3, p), lerp(5.2, 4.0, easeInOut(p)), target.z + lerp(6.2, 4.9, easeInOut(p)));
+        camera.lookAt(target.x, 0, target.z);
+        renderer.render(scene, camera);
+
+        dofTop.style.opacity = 0.85; dofBot.style.opacity = 0.85;
+        wash.style.background = "radial-gradient(ellipse at 50% 50%, rgba(145,26,34,0.34), rgba(14,10,14,0.62))";
+        wash.style.opacity = 1;
+
+        climaxWrap.style.opacity = 1;
+        climaxSrc.style.opacity = easeOut(invLerp(30.22, 30.65, t));
+
+        const topA = easeOut(invLerp(30.22, 30.58, t));
+        climaxTop.style.opacity = topA;
+
+        const giantA = easeOut(invLerp(30.22, 30.58, t));
+        climaxGiant.style.opacity = giantA;
+        climaxGiant.style.transform = `scale(${lerp(0.90, 1.0, giantA)})`;
+
+        climaxSub.style.opacity = easeOut(invLerp(31.15, 31.55, t));
+        climaxRed.style.opacity = easeOut(invLerp(32.45, 32.85, t));
+      }
+    };
+  </script>
+</body>
+</html>
